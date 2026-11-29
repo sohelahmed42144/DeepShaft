@@ -1,6 +1,0 @@
-{
-  "name": "deepshaft-cloudflare",
-  "version": "1.0.0",
-  "description": "DeepShaft Telegram Mini App — Cloudflare Pages + Worker backend. Firebase RTDB access and Telegram bot token kept server-side only.",
-  "private": true
-}
