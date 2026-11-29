@@ -1,0 +1,14 @@
+{
+  "name": "deepshaft-cloudflare",
+  "version": "1.0.0",
+  "description": "DeepShaft Telegram Mini App — Cloudflare Pages + Worker backend. Firebase Realtime Database access and Telegram bot token are kept server-side only.",
+  "private": true,
+  "scripts": {
+    "dev": "npx wrangler pages dev . --public-dir public --compatibility-date=2024-09-01",
+    "deploy": "npx wrangler pages deploy . --project-name deepshaft --public-dir public",
+    "deploy:prod": "npx wrangler pages deploy . --project-name deepshaft --branch main --public-dir public"
+  },
+  "devDependencies": {
+    "wrangler": "^3.78.0"
+  }
+}

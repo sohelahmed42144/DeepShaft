@@ -1,0 +1,27 @@
+# Cloudflare Pages configuration for local development with Wrangler
+# ────────────────────────────────────────────────────────────────────
+# This file lets you run the full stack locally with:
+#     npx wrangler pages dev . --public-dir public --compatibility-date=2024-09-01
+#
+# For production deployment, you push to Cloudflare Pages via Git or
+# `npx wrangler pages deploy . --project-name deepshaft`
+# Environment variables (secrets) are set in the Cloudflare dashboard
+# under Pages → your project → Settings → Environment variables.
+#
+# See GUIDE_BANGLA.md for the full step-by-step deployment guide.
+
+name = "deepshaft"
+compatibility_date = "2024-09-01"
+pages_build_output_dir = "public"
+
+# ── Environment variables for local dev ──
+# Copy .dev.vars.example to .dev.vars and fill in your real values.
+# NEVER commit .dev.vars to git — it contains your live secrets.
+#
+# In production, set these in the Cloudflare Pages dashboard
+# (Settings → Environment variables) as ENCRYPTED secrets:
+#
+#   FIREBASE_SERVICE_ACCOUNT  → full JSON of the service account key
+#   FIREBASE_DB_URL           → https://deep-shaft-default-rtdb.europe-west1.firebasedatabase.app
+#   TELEGRAM_BOT_TOKEN        → 8996546322:AAHY07ABfN1Ec6fmP6GSNLljgdsymIVDWyM
+#   ADMIN_EMAIL               → mdsohelahmed0495@gmail.com

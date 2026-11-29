@@ -1,0 +1,59 @@
+/* Control Panel — Google Sign-In login screen */
+#loginGate {
+  position: fixed; inset: 0; z-index: 500;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(700px 480px at 50% 30%, #16223c, #070b14);
+  padding: 20px;
+}
+#loginGate.hide { display: none !important; }
+.login-card {
+  width: 100%; max-width: 400px;
+  background: #131f33; border: 1px solid #23344f; border-radius: 18px;
+  padding: 36px 28px; text-align: center;
+  box-shadow: 0 24px 60px rgba(0,0,0,.5);
+}
+.login-logo {
+  width: 64px; height: 64px; border-radius: 18px;
+  background: linear-gradient(140deg, #f5b942, #ffd98a);
+  display: flex; align-items: center; justify-content: center;
+  color: #241703; margin: 0 auto 18px;
+  box-shadow: 0 10px 28px rgba(245,185,66,.35);
+}
+.login-title {
+  font-size: 20px; font-weight: 800; letter-spacing: .04em;
+  color: #eaf0fb;
+}
+.login-sub {
+  color: #8b98ad; font-size: 12px; margin-top: 6px; margin-bottom: 24px;
+  letter-spacing: .1em; text-transform: uppercase;
+}
+.google-btn {
+  display: inline-flex; align-items: center; gap: 12px;
+  background: #ffffff; color: #1f2937;
+  border: 1px solid #dadce0; border-radius: 12px;
+  padding: 12px 20px; font-size: 14px; font-weight: 700;
+  cursor: pointer; transition: box-shadow .15s, transform .12s;
+  font-family: 'Manrope', sans-serif;
+  width: 100%; justify-content: center;
+}
+.google-btn:hover { box-shadow: 0 4px 14px rgba(0,0,0,.12); }
+.google-btn:active { transform: scale(.97); }
+.google-btn svg { width: 20px; height: 20px; flex: none; }
+.login-error {
+  margin-top: 14px; padding: 10px 14px; border-radius: 10px;
+  background: rgba(248,113,113,.1); border: 1px solid rgba(248,113,113,.4);
+  color: #f87171; font-size: 12.5px; font-weight: 600;
+  display: none;
+}
+.login-error.show { display: block; }
+.login-note {
+  margin-top: 18px; font-size: 11px; color: #5f6b7e; line-height: 1.5;
+}
+.login-user-info {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 18px; padding: 10px 14px;
+  background: rgba(52,211,153,.08); border: 1px solid rgba(52,211,153,.3);
+  border-radius: 10px; font-size: 12px;
+}
+.login-user-info img { width: 28px; height: 28px; border-radius: 50%; }
+.login-user-info b { color: #34d399; }
