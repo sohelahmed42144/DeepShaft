@@ -1,0 +1,14 @@
+{
+  "name": "deepshaft-cloudflare",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DeepShaft Telegram Mini App - Cloudflare Worker + static frontend. All secrets (Firebase service account, Bot API key) live in Cloudflare environment variables; the browser never sees them.",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "wrangler": "^3.90.0"
+  }
+}

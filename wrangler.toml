@@ -1,0 +1,54 @@
+# =============================================================================
+# Cloudflare Worker configuration - DeepShaft
+# =============================================================================
+# This single Worker serves BOTH:
+#   1. The static frontend (index.html, control.html) - via Workers Static Assets
+#   2. The secure /api/* backend that talks to Firebase + Telegram Bot API
+#
+# Deploy with:   wrangler deploy
+# (from inside the folder that contains this file and the worker/ + public/ dirs)
+#
+# After the first deploy, set the secrets (see the Bangla guide for details):
+#   wrangler secret put BOT_API_KEY
+#   wrangler secret put FIREBASE_PROJECT_ID
+#   wrangler secret put FIREBASE_CLIENT_EMAIL
+#   wrangler secret put FIREBASE_PRIVATE_KEY
+#   wrangler secret put FIREBASE_DB_URL
+#   wrangler secret put ADMIN_EMAIL
+# =============================================================================
+
+name = "deepshaft"
+main = "worker/worker.js"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Workers Static Assets: serves every file in ./public/ as a static asset.
+# Any URL that matches a file (/, /index.html, /control.html) is served
+# directly. Any URL that does NOT match a file (/api/*, /api/fb/...) falls
+# through to the Worker's fetch handler above. This keeps index.html and
+# control.html on the SAME origin, which the app needs for its localStorage
+# + BroadcastChannel control-channel communication.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "404-page"
+
+# Optional observability (free) - shows request logs in the Cloudflare dashboard.
+[observability]
+enabled = true
+
+# =============================================================================
+# NOTE: secrets are NOT written here. They are set with `wrangler secret put`
+# (or via the Cloudflare dashboard -> Workers & Pages -> deepshaft -> Settings
+# -> Variables and Secrets). Secrets are encrypted at rest and never appear in
+# the source code, the deployed bundle, or the browser.
+#
+# Required secrets:
+#   BOT_API_KEY            = 8996546322:...            (your Telegram bot token)
+#   FIREBASE_PROJECT_ID    = deep-shaft
+#   FIREBASE_CLIENT_EMAIL  = firebase-adminsdk-fbsvc@deep-shaft.iam.gserviceaccount.com
+#   FIREBASE_PRIVATE_KEY   = -----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----
+#                            (paste the whole key; \n must be real newlines - the guide shows how)
+#   FIREBASE_DB_URL        = https://deep-shaft-default-rtdb.europe-west1.firebasedatabase.app
+#   ADMIN_EMAIL            = mdsohelahmed0495@gmail.com
+# =============================================================================
