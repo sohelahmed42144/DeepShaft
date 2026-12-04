@@ -1953,7 +1953,7 @@ function renderWdList(wds){
     wds.slice(0,200).map(w=>'<tr><td class="sm">'+fmtDate(w.ts)+'</td><td>'+esc(w.userName||'-')+'</td><td class="num">'+(w.userId||'-')+'</td><td class="sm num">'+esc(w.payoutId||'-')+'</td><td class="sm num">'+shortAddr(w.address||'-')+'</td><td class="num">'+fmtTon(w.amountTon)+' TON</td><td class="num sm">'+fmtTon(w.fee)+'</td><td class="num">'+fmtTon(w.amountTon)+'</td><td><span class="tag '+(w.status==='paid'?'good':w.status==='pending'?'warn':'bad')+'">'+esc(w.status)+'</span></td><td>'+(w.status==='pending'?'<div class="row-actions"><button class="btn green xs" onclick="wdApprove(\''+esc(w.id)+'\')">'+I('check')+'Mark Paid</button><button class="btn cyan xs" onclick="wdAutoPay(\''+esc(w.id)+'\')">'+I('zap')+'Auto-Pay</button><button class="btn red xs" onclick="wdReject(\''+esc(w.id)+'\')">'+I('close')+'Reject</button></div>':'<button class="btn ghost xs" onclick="wdInfo(\''+esc(w.id)+'\')">'+I('eye')+'</button>')+'</td></tr>').join('')+
     '</tbody></table></div>';
 }
-window.wdApprove=(id)=>{ const wds=LS.get('cp_withdrawals',[]); const w=wds.find(x=>x.id===id); if(w){ const tx=(prompt('Transaction hash (from wallet / explorer) - leave empty to skip:','')||'').trim(); if(tx) w.txHash=tx; w.status='paid'; w.paidAt=Date.now(); LS.set('cp_withdrawals',wds); logEvent('withdraw',{id,amount:w.amountTon,userId:w.userId}); notifyPayout(w); syncWdStatusToUser(w); toast('Withdrawal marked as paid','ok','check'); render('withdrawals'); } };
+window.wdApprove=(id)=>{ const wds=LS.get('cp_withdrawals',[]); const w=wds.find(x=>x.id===id); if(w){ const tx=(prompt('Transaction hash (from wallet / explorer) - leave empty to skip:','')||'').trim(); if(tx) w.txHash=tx; w.status='paid'; w.paidAt=Date.now(); LS.set('cp_withdrawals',wds); logEvent('withdraw',{id,amount:w.amountTon,userId:w.userId}); notifyPayout(w); toast('Withdrawal marked as paid','ok','check'); render('withdrawals'); } };
 window.wdReject=(id)=>{ const wds=LS.get('cp_withdrawals',[]); const w=wds.find(x=>x.id===id); if(w){ w.status='rejected'; w.rejectedAt=Date.now(); LS.set('cp_withdrawals',wds); queueInbox({cmd:'grant',userId:w.userId,ore:(w.amountTon||0)*(CFG.economy.orePerTon||20000),gems:0,xp:0}); toast('Withdrawal rejected & ORE refunded','warn','close'); render('withdrawals'); } };
 window.buildCommentPayload=async (text)=>{ try{ const m=await import('https://cdn.jsdelivr.net/npm/@ton/core@0.57.0/+esm'); const c=m.beginCell().storeUint(0,32).storeStringTail(String(text||'')).endCell(); return c.toBoc().toString('base64'); }catch(e){ console.warn('memo payload failed',e); return null; } };
 window.notifyPayout=async (w)=>{
@@ -1962,7 +1962,7 @@ window.notifyPayout=async (w)=>{
     if(pn.enabled===false) return;
     const tx=String(w.txHash||''); const txLooks=/^[0-9a-fA-F]{16,}$/.test(tx);
     const vars={ name:w.userName||'Miner', username:'', wallet:(w.address||''), amount:fmtTon(w.amountTon||0), payoutId:w.payoutId||('DEEPSHAFT-'+w.id), tx:(txLooks?tx:''), txShort:(txLooks?(tx.slice(0,10)+'…'+tx.slice(-8)):''), date:new Date(w.paidAt||Date.now()).toLocaleString() };
-    let text=(pn.template||'💰 <b>Payout Sent!</b>\n\n👤 User: {name}\n💵 Amount: {amount} TON\n🏦 Wallet: {wallet}\n🆔 Payout ID: {payoutId}\n🧾 Tx: {txShort}\n📅 {date}\n\n⛏ DeepShaft').replace(/\{name\}/g,vars.name).replace(/\{username\}/g,vars.username).replace(/\{wallet\}/g,esc(vars.wallet)).replace(/\{amount\}/g,vars.amount).replace(/\{payoutId\}/g,vars.payoutId).replace(/\{tx\}/g,esc(vars.tx)).replace(/\{txShort\}/g,vars.txShort||vars.payoutId).replace(/\{date\}/g,vars.date);
+    let text=(pn.template||'').replace(/\{name\}/g,vars.name).replace(/\{username\}/g,vars.username).replace(/\{wallet\}/g,esc(vars.wallet)).replace(/\{amount\}/g,vars.amount).replace(/\{payoutId\}/g,vars.payoutId).replace(/\{tx\}/g,esc(vars.tx)).replace(/\{txShort\}/g,vars.txShort||vars.payoutId).replace(/\{date\}/g,vars.date);
     const url=pn.buttonUrl||((CFG.app&&CFG.app.webAppUrl)||'https://t.me/deepshaftOG_bot/mine');
     const body={ chat_id:pn.channel, text:text };
     if(pn.photoUrl) body.photo=pn.photoUrl;
@@ -1979,21 +1979,7 @@ window.admFbRemove=async (path)=>{ const h={'Content-Type':'application/json'}; 
 window.wdApproveAll=()=>{ confirmBox('Approve All','Mark ALL pending withdrawals as paid?', ()=>{ const wds=LS.get('cp_withdrawals',[]); wds.forEach(w=>{ if(w.status==='pending'){ w.status='paid'; w.paidAt=Date.now(); } }); LS.set('cp_withdrawals',wds); toast('All pending withdrawals approved','ok','check'); render('withdrawals'); }, 'check'); };
 window.wdInfo=(id)=>{ const w=(LS.get('cp_withdrawals',[])).find(x=>x.id===id); if(!w) return; openModal('Withdrawal Details','<div class="card">'+Object.entries(w).map(([k,v])=>'<div class="kv"><span class="k">'+esc(k)+'</span><span class="v sm">'+esc(String(v))+'</span></div>').join('')+'</div>','eye'); };
 window.wdAutoPay=(id)=>{ const w=(LS.get('cp_withdrawals',[])).find(x=>x.id===id); if(!w) return; if(!window.TON_WALLET || !window.TON_WALLET.connected) return toast('Connect TON wallet first in Auto Withdraw tab','warn'); openModal('Confirm Auto-Pay','<div class="card"><div class="kv"><span class="k">User</span><span class="v">'+esc(w.userName)+'</span></div><div class="kv"><span class="k">Address</span><span class="v sm num">'+esc(w.address)+'</span></div><div class="kv"><span class="k">Amount</span><span class="v num">'+fmtTon(w.amountTon)+' TON</span></div><button class="btn cyan block mt10" onclick="wdAutoPayDo(\''+esc(id)+'\')">'+I('zap')+'Send TON Now</button></div>','zap'); };
-window.wdAutoPayDo=async (id)=>{
-  const w=(LS.get('cp_withdrawals',[])).find(x=>x.id===id); if(!w) return;
-  closeModal(); toast('Opening wallet confirmation...','ok');
-  try{
-    const memo=w.payoutId||('DEEPSHAFT-'+w.id);
-    const r=await window.tonSendTx(w.address, w.amountTon, memo);
-    const wds=LS.get('cp_withdrawals',[]); const ww=wds.find(x=>x.id===id);
-    if(ww){ ww.status='paid'; ww.paidAt=Date.now(); ww.payoutId=memo; ww.txHash=(r&&r.boc)?('boc:'+String(r.boc).slice(0,26)):'sent'; LS.set('cp_withdrawals',wds); }
-    logEvent('withdraw',{id,auto:true,amount:w.amountTon,payoutId:memo});
-    toast('TON sent via wallet (memo: '+memo+')','ok','check');
-    notifyPayout(ww||w);
-    syncWdStatusToUser(ww||w);
-    render(CURRENT_VIEW||'withdrawals');
-  }catch(e){ toast('Auto-pay failed: '+(e&&e.message||e),'err'); }
-};
+window.wdAutoPayDo=async (id)=>{ const w=(LS.get('cp_withdrawals',[])).find(x=>x.id===id); if(!w) return; closeModal(); toast('Preparing TON transaction...','ok'); try{ const memo=w.payoutId||('DEEPSHAFT-'+w.id); const payload=await buildCommentPayload(memo); const msg={address:w.address, amount:String(Math.round((w.amountTon||0)*1e9))}; if(payload) msg.payload=payload; const tx={ validUntil:Math.floor(Date.now()/1000)+300, messages:[msg] }; const r=await window.TON_WALLET.connector.sendTransaction(tx); const wds=LS.get('cp_withdrawals',[]); const ww=wds.find(x=>x.id===id); if(ww){ ww.status='paid'; ww.paidAt=Date.now(); ww.payoutId=memo; ww.txHash=(r&&r.boc)||'sent'; const hx=(prompt('TON sent! Paste the transaction hash (from your wallet activity) for the payout notification - leave empty to skip:','')||'').trim(); if(hx) ww.txHash=hx; LS.set('cp_withdrawals',wds); notifyPayout(ww); } toast('TON sent via wallet (memo: '+memo+')','ok','check'); logEvent('withdraw',{id,auto:true,amount:w.amountTon,payoutId:memo}); render('withdrawals'); }catch(e){ toast('Auto-pay failed: '+e.message,'err'); } };
 
 /* =====================================================================
    REDEEM CODES (v10)
@@ -2100,94 +2086,32 @@ registerRenderer('autoWithdraw',(c)=>{
 });
 /* TON Connect UI loader - lazy load the SDK */
 let TON_UI=null;
-let TON_SCRIPT_P = null;
-function ensureTonScript(){
-  if (window.TonConnectUI) return Promise.resolve();
-  if (!TON_SCRIPT_P){
-    TON_SCRIPT_P = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@tonconnect/ui@2/dist/tonconnect-ui.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
-    TON_SCRIPT_P.catch(() => { TON_SCRIPT_P = null; });
-  }
-  return TON_SCRIPT_P;
-}
 function setupTonConnect(){
   const area=$('#tonWalletArea'); if(!area) return;
-  /* v10c: auto-restore the treasury session (TonConnectUI keeps it in localStorage) */
-  if (!window.TON_WALLET || !window.TON_WALLET.connected){
-    ensureTonScript().then(() => {
-      if (!TON_UI && window.TonConnectUI){
-        try{
-          TON_UI = new window.TonConnectUI({ manifestUrl: (CFG.payments&&CFG.payments.tonconnect&&CFG.payments.tonconnect.manifestUrl) || 'https://deepshaft.online/tonconnect-manifest.json' });
-          TON_UI.onStatusChange(w => {
-            if (w && w.account) window.TON_WALLET = { connected:true, connector:TON_UI.connector, account:w.account, name:(w.device&&w.device.appName)||'Wallet' };
-            else window.TON_WALLET = null;
-            setupTonConnect();
-          });
-        }catch(e){}
-      }
-      if (TON_UI && TON_UI.connected && TON_UI.account && !(window.TON_WALLET && window.TON_WALLET.connected)){
-        window.TON_WALLET = { connected:true, connector:TON_UI.connector, account:TON_UI.account, name:(TON_UI.wallet&&TON_UI.wallet.device&&TON_UI.wallet.device.appName)||'Wallet' };
-        setupTonConnect();
-      }
-    }).catch(() => {});
-  }
   const connected = window.TON_WALLET && window.TON_WALLET.connected;
   if(connected){
     const w=window.TON_WALLET;
     area.innerHTML='<div class="row gap10"><div class="avatar" style="background:var(--card2);display:flex;align-items:center;justify-content:center">'+I('ton')+'</div><div class="grow"><div style="font-weight:800">'+esc(w.name||'Wallet')+'</div><div class="mut sm num">'+shortAddr(w.account&&w.account.address)+'</div></div><button class="btn ghost sm" onclick="tonDisconnect()">'+I('logout')+'Disconnect</button></div>';
   } else {
-    area.innerHTML='<div class="row gap10"><button class="btn cyan block" onclick="tonConnect()">'+I('wallet')+'Connect Treasury Wallet</button></div><div class="mut xs mt6">Connect the project treasury wallet. Auto-payouts open your wallet for confirmation - same TON Connect flow as the mini app.</div>';
+    area.innerHTML='<div class="row gap10"><button class="btn cyan block" onclick="tonConnect()">'+I('wallet')+'Connect Treasury Wallet</button></div><div class="mut xs mt6">Connect the project treasury wallet. Auto-payouts are signed and broadcast through it via TON Connect SDK.</div>';
   }
 }
 window.tonConnect=async ()=>{
+  if(!window.TonConnectUI){
+    await new Promise((res,rej)=>{ const s=document.createElement('script'); s.src='https://cdn.jsdelivr.net/npm/@tonconnect/ui@2/dist/tonconnect-ui.min.js'; s.onload=res; s.onerror=rej; document.head.appendChild(s); });
+  }
   try{
-    await ensureTonScript();
-    if (!TON_UI && window.TonConnectUI){
-      TON_UI = new window.TonConnectUI({ manifestUrl: (CFG.payments&&CFG.payments.tonconnect&&CFG.payments.tonconnect.manifestUrl) || 'https://deepshaft.online/tonconnect-manifest.json' });
-      TON_UI.onStatusChange(w => {
-        if (w && w.account) window.TON_WALLET = { connected:true, connector:TON_UI.connector, account:w.account, name:(w.device&&w.device.appName)||'Wallet' };
-        else window.TON_WALLET = null;
-        setupTonConnect();
-      });
-    }
-    if (TON_UI.connected && TON_UI.account){
-      window.TON_WALLET = { connected:true, connector:TON_UI.connector, account:TON_UI.account, name:(TON_UI.wallet&&TON_UI.wallet.device&&TON_UI.wallet.device.appName)||'Wallet' };
-    } else {
-      await TON_UI.connectWallet();
-    }
-    if (window.TON_WALLET && window.TON_WALLET.connected){
+    TON_UI=new window.TonConnectUI({ manifestUrl: (CFG.payments&&CFG.payments.tonconnect&&CFG.payments.tonconnect.manifestUrl) || 'https://deepshaft.online/tonconnect-manifest.json' });
+    const w=await TON_UI.connectWallet();
+    if(w){
+      window.TON_WALLET={ connected:true, connector:TON_UI.connector, account:w.account, name:(w.device&&w.device.appName)||'Wallet' };
       toast('Treasury wallet connected','ok','wallet');
       setupTonConnect();
     }
-  }catch(e){ if (!/closed|cancel|abort/i.test(String(e && e.message || ''))) toast('TON Connect failed: ' + (e && e.message || e), 'err'); }
-};
-/* v10c: send TON through the SAME TonConnectUI flow the mini app uses -
-   the wallet confirmation (redirect/modal) opens, and the promise resolves
-   with {boc} after the user confirms. */
-window.tonSendTx = async (toAddress, amountTon, memo) => {
-  if (!TON_UI) throw new Error('Connect the treasury wallet first');
-  if (!(TON_UI.connected && TON_UI.account)) throw new Error('Wallet not connected - press Connect Treasury Wallet');
-  const msg = { address: String(toAddress), amount: String(Math.max(1, Math.round((Number(amountTon) || 0) * 1e9))) };
-  if (memo){ const p = await window.buildCommentPayload(memo); if (p) msg.payload = p; }
-  const tx = { validUntil: Math.floor(Date.now() / 1000) + 600, messages: [msg] };
-  return await TON_UI.sendTransaction(tx);
-};
-/* v10c: best-effort - write the paid status back to the user's own state
-   so their Withdrawals page flips to "paid" live via Firebase sync */
-window.syncWdStatusToUser = async (w) => {
-  try{
-    if (!w || !w.userId) return;
-    const fbId = 'tg_' + w.userId;
-    const res = await admFbGet('users/' + fbId + '/state/wd');
-    const wd = (res && res.val && Array.isArray(res.val)) ? res.val : null;
-    if (!wd) return;
-    const rec = wd.find(x => x && x.id === w.id);
-    if (!rec) return;
-    rec.status = 'paid'; rec.paidAt = w.paidAt || Date.now(); if (w.txHash) rec.txHash = w.txHash;
-    await admFbSet('users/' + fbId + '/state/wd', wd);
-  }catch(e){}
+  }catch(e){ toast('TON Connect failed: '+e.message,'err'); }
 };
 window.tonDisconnect=async ()=>{ try{ if(TON_UI) await TON_UI.disconnect(); }catch(e){} window.TON_WALLET=null; setupTonConnect(); toast('Wallet disconnected','warn'); };
-window.autoPayAll=()=>{ confirmBox('Auto-Pay All','Send TON to ALL pending withdrawals from the treasury wallet? The wallet confirmation opens for EACH payout, one after another.', async()=>{ const wds=LS.get('cp_withdrawals',[]).filter(w=>w.status==='pending'); if(!wds.length) return toast('Nothing pending','warn'); if(!TON_UI) return toast('Connect wallet first','warn'); let ok=0; for(const w of wds){ try{ const memo=w.payoutId||('DEEPSHAFT-'+w.id); const r=await window.tonSendTx(w.address, w.amountTon, memo); const all=LS.get('cp_withdrawals',[]); const ww=all.find(x=>x.id===w.id); if(ww){ ww.status='paid'; ww.paidAt=Date.now(); ww.payoutId=memo; ww.txHash=(r&&r.boc)?('boc:'+String(r.boc).slice(0,26)):'sent'; LS.set('cp_withdrawals',all); } syncWdStatusToUser(ww||w); notifyPayout(ww||w); ok++; }catch(e){ toast('Failed: '+(w.userName||'')+' - '+(e&&e.message||e),'err'); } } toast(ok+' payouts sent','ok','zap'); render(CURRENT_VIEW||'autoWithdraw'); }, 'zap'); };
+window.autoPayAll=()=>{ confirmBox('Auto-Pay All','Send TON to ALL pending withdrawals from the treasury wallet?', async()=>{ const wds=LS.get('cp_withdrawals',[]).filter(w=>w.status==='pending'); if(!wds.length) return toast('Nothing pending','warn'); if(!window.TON_WALLET||!window.TON_WALLET.connected) return toast('Connect wallet first','warn'); let ok=0; for(const w of wds){ try{ const tx={validUntil:Math.floor(Date.now()/1000)+300, messages:[{address:w.address, amount:String(Math.round((w.amountTon||0)*1e9))}]}; await window.TON_WALLET.connector.sendTransaction(tx); const all=LS.get('cp_withdrawals',[]); const ww=all.find(x=>x.id===w.id); if(ww){ ww.status='paid'; ww.paidAt=Date.now(); LS.set('cp_withdrawals',all); } ok++; }catch(e){ toast('Failed: '+w.userName,'err'); } } toast(ok+' payouts sent','ok','zap'); render('autoWithdraw'); }, 'zap'); };
 
 /* =====================================================================
    MANUAL MINER UPGRADE  (admin processes a user's manual TON payment by memo)
