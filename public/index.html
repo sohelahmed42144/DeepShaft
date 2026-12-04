@@ -651,7 +651,7 @@ body.reduce *,body.reduce *:before,body.reduce *:after{animation:none!important;
 /* ================================================================================================
    CONTROL PANEL CONTRACT (for control.html - same origin)
    ------------------------------------------------------------------------------------------------
-   Everything in this Mini App is controlled through localStorage keys below. Both files must be
+   Everything in this Mini App is controlled through the control-panel DATABASE below (v10e: no localStorage user data). Both files must be
    hosted on the SAME origin (same domain), then control.html can fully drive this app.
 
    STORAGE KEYS
@@ -693,7 +693,7 @@ body.reduce *,body.reduce *:before,body.reduce *:after{animation:none!important;
    LIVE RELOAD After writing a key from control.html, notify the app (any of these works):
                    new BroadcastChannel('cp_channel').postMessage('config')
                    window.dispatchEvent(new Event('cp-push')) // same window
-                   localStorage.setItem('cp_inbox', ...) // storage event, other tab
+                   database write: users/{id}/inbox/{pushId} = { cmd, ... } // Firebase inbox, v10e
 
    window.MiniAppAPI (callable from control.html when opened via window.open / iframe same origin):
                    getConfig(), setConfig(partialObj), getState(), grant({ore,gems,xp}),
@@ -981,10 +981,13 @@ function openLink(url){
 /* ================================ 3. CONFIG LAYER ================================ */
 let CFG = null;
 let CFG_CUSTOM = false;
+let _cfgOverride = {}; /* v10e: in-memory config override (localStorage removed) */
+let _lastGoodDbCfg = null;
 function loadConfig(){
-  const over = LS.get('cp_config', null);
-  CFG_CUSTOM = !!over;
-  CFG = over ? deepMerge(JSON.parse(JSON.stringify(DEFAULT_CONFIG)), over) : JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+  /* v10e: localStorage removed - config comes from the Firebase DB config only */
+  const over = _cfgOverride;
+  CFG_CUSTOM = !!(over && Object.keys(over).length);
+  CFG = CFG_CUSTOM ? deepMerge(JSON.parse(JSON.stringify(DEFAULT_CONFIG)), over) : JSON.parse(JSON.stringify(DEFAULT_CONFIG));
   syncConfigFromDb();
   return CFG;
 }
@@ -1003,7 +1006,7 @@ async function syncConfigFromDb(){
     const j=await res.json();
     const dbCfg=j&&j.config;
     if(!dbCfg||typeof dbCfg!=='object'){
-      if(_hadDbCfg){ _hadDbCfg=false; CFG=deepMerge(JSON.parse(JSON.stringify(DEFAULT_CONFIG)), LS.get('cp_config', null)||{}); handleCpPush('config'); }
+      if(_hadDbCfg){ _hadDbCfg=false; CFG=deepMerge(JSON.parse(JSON.stringify(DEFAULT_CONFIG)), _lastGoodDbCfg||{}); handleCpPush('config'); }
       return;
     }
     _hadDbCfg=true;
@@ -1015,15 +1018,14 @@ async function syncConfigFromDb(){
     _lastDbCfgSig=sig;
     CFG_CUSTOM=true;
     CFG=deepMerge(JSON.parse(JSON.stringify(DEFAULT_CONFIG)), dbCfg);
-    try{ LS.set('cp_config', dbCfg); }catch(e){}
+    try{ _lastGoodDbCfg = dbCfg; }catch(e){}
     handleCpPush('config');
   }catch(e){}
 }
 setInterval(syncConfigFromDb, 10000);
 function persistConfigOverride(partial){
-  const cur = LS.get('cp_config', {}) || {};
-  const next = deepMerge(cur, partial);
-  LS.set('cp_config', next);
+  /* v10e: overrides stay in memory - the DB config remains the source of truth */
+  _cfgOverride = deepMerge(_cfgOverride || {}, partial || {});
   loadConfig();
 }
 
@@ -1035,6 +1037,7 @@ function newState(){
     v: 1, savedAt: Date.now(), createdAt: Date.now(),
     ore: CFG.currency.ore.start || 0,
     gems: (CFG.currency.gem && CFG.currency.gem.enabled !== false) ? (CFG.currency.gem.start || 0) : 0,
+    ton: 0, /* v10d: in-app TON balance (swapped from ORE, withdrawable) */
     xp: 0, level: 1,
     nextUid: 1, miners: {}, // uid -> { id, level, field }
     investments: {}, // uid -> { minerId, spentTon, purchasedAt, cycleStart, cycleEarnedTon } (ROI cap ledger)
@@ -1088,32 +1091,32 @@ function ensureState(){
   ST.fields.forEach(f => { if (f.miner && !ST.miners[f.miner]) f.miner = null; });
 }
 function loadState(){
-  const saved = LS.get('cp_state', null);
-  if (saved && typeof saved === 'object'){
-    ST = deepMerge(newState(), saved);
-  } else {
-    // try Telegram cloud save
-    ST = newState();
-  }
+  /* v10e: localStorage removed - state boots fresh and is immediately replaced
+     by the Firebase copy (syncFromFirebase). Saves are blocked until the first
+     DB sync completes (FB_FIRST_SYNC) so a fresh state can never overwrite the
+     user's cloud save. */
+  ST = newState();
   ensureState();
 }
 let saveT = null, fbSaveT = null;
 function saveNow(){
   clearTimeout(saveT);
   ST.savedAt = Date.now(); ST.lastSeen = Date.now();
-  LS.set('cp_state', ST);
-  try{ if (TG && TG.CloudStorage) TG.CloudStorage.setItem('cp_state', JSON.stringify(ST)); }catch(e){}
+  /* v10e: the realtime database is the ONLY persistence (localStorage removed) */
   saveToFirebase();
 }
 function save(){
   clearTimeout(saveT);
   saveT = setTimeout(() => {
     ST.savedAt = Date.now(); ST.lastSeen = Date.now();
-    LS.set('cp_state', ST);
-    try{ if (TG && TG.CloudStorage) TG.CloudStorage.setItem('cp_state', JSON.stringify(ST)); }catch(e){}
+    /* v10e: the realtime database is the ONLY persistence (localStorage removed) */
     saveToFirebase();
   }, 350);
 }
+/* v10e: flush the state to the database when the app goes to background/closes */
+document.addEventListener('visibilitychange', () => { try{ if (document.visibilityState === 'hidden' && FB_READY) saveNow(); }catch(e){} });
+window.addEventListener('pagehide', () => { try{ if (FB_READY) saveNow(); }catch(e){} });
+window.addEventListener('beforeunload', () => { try{ if (FB_READY) saveNow(); }catch(e){} });
 function ensureDay(){
   const today = new Date().toDateString();
   if (ST.lastDay !== today){ ST.lastDay = today; ST.stats.days = (ST.stats.days||0) + 1; }
@@ -1123,15 +1126,18 @@ function ensureDay(){
    Saves all user data to Firebase Realtime Database keyed by Telegram user ID.
    Data persists across devices, app reinstalls, browser clears - tied to the TG ID forever.
    ================================================================================================== */
-let FB_READY = false, FB_SYNCING = false, FB_UNLOAD = false;
+let FB_READY = false, FB_SYNCING = false, FB_UNLOAD = false, FB_FIRST_SYNC = false, _anonId = null;
 function fbUserId(){
   if (USER && USER.id) return 'tg_' + USER.id;
-  let anonId = LS.get('cp_anon_id', null);
-  if (!anonId){ anonId = 'anon_' + uid(); LS.set('cp_anon_id', anonId); }
-  return anonId;
+  /* v10e: no localStorage - anon ids are per-session only (real users are keyed by their Telegram ID) */
+  if (!_anonId) _anonId = 'anon_' + uid();
+  return _anonId;
 }
-function saveToFirebase(){
-  if (!FB_READY || !window.FB || FB_SYNCING) return;
+function saveToFirebase(force){
+  if (!FB_READY || !window.FB || (FB_SYNCING && !force)) return;
+  /* v10e: block saves until the first Firebase sync so a fresh state can never
+     overwrite the user's cloud save before it loads */
+  if (!FB_FIRST_SYNC && !force) return;
   const userId = fbUserId();
   if (!userId) return;
   try{
@@ -1162,11 +1168,17 @@ async function syncFromFirebase(){
         ensureState();
         closeAllTop(); go(VIEW, true);
         updChips(true);
-        LS.set('cp_state', ST);
       }
     } else {
-      saveToFirebase();
+      /* v10e: first registration - the user is now in the database */
+      saveToFirebase(true);
     }
+    FB_FIRST_SYNC = true;
+    /* v10e: welcome DM - safe to call on every boot; the worker de-dupes via
+       users/{id}/welcomeSent so it lands exactly once, instantly after
+       registration (and heals any user who never received it). */
+    try{ sendWelcomeDM(); }catch(e){}
+    try{ trimFirebaseEvents(); }catch(e){}
   }catch(e){}finally{ FB_SYNCING = false; }
 }
 function listenFirebase(){
@@ -1191,7 +1203,6 @@ function listenFirebase(){
             ensureState();
             if (NAVSTACK.length === 0) go(VIEW, true);
             updChips(true);
-            LS.set('cp_state', ST);
             toast('Balance synced from control panel', 'gold', 'coin');
           }catch(e){}
           FB_SYNCING = false;
@@ -1204,11 +1215,69 @@ function listenFirebase(){
           ensureState();
           if (NAVSTACK.length === 0) go(VIEW, true);
           updChips(true);
-          LS.set('cp_state', ST);
           FB_SYNCING = false;
         }
       }
     });
+  }catch(e){}
+}
+/* ================= v10e: FIREBASE INBOX (control-panel commands) =================
+   The old localStorage cp_inbox channel is gone. The panel writes commands to
+   users/{id}/inbox and this listener applies + consumes them in real time. */
+function listenInbox(){
+  if (!FB_READY || !window.FB) return;
+  const userId = fbUserId();
+  if (!userId || userId.indexOf('tg_') !== 0){ if ((listenInbox._n = (listenInbox._n||0)+1) < 10) setTimeout(listenInbox, 1500); return; }
+  try{
+    window.FB.onValue(window.FB.ref(window.FB.db, 'users/' + userId + '/inbox'), (snap) => {
+      if (!snap.exists()) return;
+      const val = snap.val() || {};
+      Object.keys(val).forEach(k => {
+        const cmd = val[k];
+        try{ applyInboxCmd(cmd); }catch(e){}
+        try{ window.FB.set(window.FB.ref(window.FB.db, 'users/' + userId + '/inbox/' + k), null); }catch(e){}
+      });
+    });
+  }catch(e){}
+}
+/* ================= v10e: WELCOME DM =================
+   Fires right after the user is registered in the database
+   (syncFromFirebase). The worker endpoint /api/bot/welcome sends the
+   configured welcome photo/text to the bot DM of this user ID and marks
+   users/{id}/welcomeSent - so calling it on every boot is safe and the
+   message lands exactly once, instantly on registration. */
+let _welcomeTried = false;
+function sendWelcomeDM(){
+  if (_welcomeTried) return;
+  _welcomeTried = true;
+  const attempt = (tries) => {
+    try{
+      if (!USER || !USER.id){ if (tries < 5){ setTimeout(() => attempt(tries + 1), 1000); } else { _welcomeTried = false; } return; }
+      fetch('/api/bot/welcome', { method:'POST', headers: window.fbApi.authHeaders(), body: JSON.stringify({ name: USER.name || 'Miner' }) })
+        .then(r => r.json()).then(j => {
+          if (j && j.sent){ try{ toast('Welcome message sent by the bot', 'ok', 'check'); }catch(e){} }
+          else if (j && (j.reason === 'already' || j.reason === 'disabled')){ /* exactly-once guaranteed server-side */ }
+          else if (tries < 2) setTimeout(() => attempt(tries + 1), 4000);
+          else _welcomeTried = false;
+        }).catch(() => { if (tries < 2) setTimeout(() => attempt(tries + 1), 4000); else _welcomeTried = false; });
+    }catch(e){ _welcomeTried = false; }
+  };
+  attempt(0);
+}
+/* v10e: keep the events node small - keep the latest 50 on boot */
+async function trimFirebaseEvents(){
+  try{
+    if (!window.FB || !FB_READY) return;
+    const userId = fbUserId();
+    if (!userId) return;
+    const snap = await window.FB.get(window.FB.ref(window.FB.db, 'users/' + userId + '/events'));
+    if (!snap.exists()) return;
+    const val = snap.val() || {};
+    const keys = Object.keys(val);
+    if (keys.length <= 50) return;
+    keys.sort((a, b) => ((val[a] && val[a].ts) || 0) - ((val[b] && val[b].ts) || 0));
+    const drop = keys.slice(0, keys.length - 50);
+    drop.forEach(k => { try{ window.FB.set(window.FB.ref(window.FB.db, 'users/' + userId + '/events/' + k), null); }catch(e){} });
   }catch(e){}
 }
 function initFirebase(){
@@ -1217,6 +1286,7 @@ function initFirebase(){
   FB_READY = true;
   syncFromFirebase();
   listenFirebase();
+  listenInbox(); /* v10e: control-panel commands arrive through the Firebase inbox */
   // Anti-multi-account & referral processing on load
   setTimeout(() => {
     checkMultiAccount();
@@ -1228,7 +1298,7 @@ function initFirebase(){
     // This guarantees that when the control panel flips banned=false the user is
     // reloaded INSTANTLY, even if local ST.friends.blockedReferrals was already cleared.
     setupGlobalBanListener();
-    // Same-origin instant unban channel via localStorage (control.html writes this key).
+    // v10e: unbans arrive through the Firebase banned/unbanned listeners below.
     setupLocalUnbanPoll();
   }, 500);
 }
@@ -1240,9 +1310,9 @@ window.addEventListener('firebase-ready', () => { setTimeout(initFirebase, 300);
        users/{tg_id}/unbanned = true
        users/{tg_id}/unbannedAt = Date.now()
        bannedUsers/{tg_id}    = removed
-   And, for same-origin instant delivery, also writes a localStorage key:
-       cp_force_unban_{tg_id} = Date.now()
-   The listeners below pick up EITHER signal and reload the app immediately.
+   (v10e: the old localStorage cp_force_unban_{tg_id} channel was removed -
+   the database listeners below deliver the unban in real time.)
+   The listeners below pick up the signal and reload the app immediately.
    The first account on a device always stays normal; any NEW account on the
    same device that was not explicitly unbanned by the admin gets banned again.
    ============================================================================================= */
@@ -1289,44 +1359,40 @@ function setupGlobalBanListener(){
    cp_force_unban_{tgId} = timestamp. We poll it every 1.2s as a fallback
    that works even if the Firebase realtime listener is delayed. */
 function setupLocalUnbanPoll(){
-  if (LOCAL_UNBAN_POLL) return;
-  if (!USER || !USER.id) return;
-  const key = 'cp_force_unban_' + USER.id;
-  const lastSeen = LS.get(key, 0);
-  LOCAL_UNBAN_POLL = setInterval(() => {
-    const v = LS.get(key, 0);
-    if (v && v !== lastSeen){
-      // Admin just unbanned via same-origin channel.
-      ST.friends.blockedReferrals = false;
-      ST.friends.blockedReason = '';
-      try{ saveNow(); }catch(e){}
-      try{ localStorage.removeItem(key); }catch(e){}
-      location.reload();
-    }
-  }, 1200);
+  /* v10e: the same-origin localStorage unban channel was removed.
+     The Firebase listeners (banned / unbanned flags) deliver unbans in real
+     time - control.html writes unbanned=true to the database. */
 }
 
 /* ================================ 4c. ANTI-MULTI-ACCOUNT & REFERRAL SYSTEM ================================
    RULE: One account per device. Multi-account on same device = blocked referrals.
-   - Device ID is persistent in localStorage (same across Telegram account switches on same device)
+   - Device ID: one anonymous device-local key (cp_device_id) + Telegram CloudStorage backup
    - Referral code = Telegram user ID (link: ?startapp=ref_{userId})
    - Multi-account detection: checks if device is already linked to another Telegram account
    - Multi-account users: referrals COUNT but CANNOT CLAIM rewards
    - Referrer info (name, username, avatar, balance) shown during loading screen
    ============================================================================================================ */
 
-/* Get device ID - ALWAYS from localStorage (persistent across Telegram account switches) */
+/* v10e: device ID - the ONLY device-local key kept (cp_device_id). It holds a
+   random string with no user data and is what keeps the same-device
+   multi-account ban working. Backup lives in Telegram CloudStorage; if neither
+   is available a device fingerprint is used. USER GAME DATA ITSELF IS NEVER
+   STORED LOCALLY - it lives in the realtime database by Telegram user ID. */
 function getDeviceId(){
-  // Always read from localStorage first - this is shared across Telegram accounts on same device
-  let did = LS.get('cp_device_id', null);
+  let did = null;
+  try{ did = LS.get('cp_device_id', null); }catch(e){}
+  if (!did && TG && TG.CloudStorage){
+    try{ TG.CloudStorage.getItem('ds_did', (e, v) => { if (!e && v){ try{ LS.set('cp_device_id', v); }catch(e2){} if (ST.friends) ST.friends.deviceId = v; } }); }catch(e3){}
+  }
   if (!did){
     const tgPlat = (TG && TG.initDataUnsafe && TG.initDataUnsafe.platform) ? TG.initDataUnsafe.platform : 'web';
     const ua = (navigator.userAgent || '').slice(0, 40);
     const sc = (screen.width || 0) + 'x' + (screen.height || 0);
     const seed = (tgPlat + ua + sc).replace(/[^a-zA-Z0-9]/g, '');
     did = 'dev_' + (seed.slice(0, 10) || 'web') + '_' + uid().slice(0, 6);
-    LS.set('cp_device_id', did);
+    try{ LS.set('cp_device_id', did); }catch(e4){}
   }
+  try{ if (TG && TG.CloudStorage) TG.CloudStorage.setItem('ds_did', did); }catch(e5){}
   // Sync to state
   if (ST.friends && ST.friends.deviceId !== did){
     ST.friends.deviceId = did;
@@ -1490,27 +1556,15 @@ function setupUnbanListener(){
 }
 
 /* Manual unban check via fetch as fallback (for when Firebase listener isn't working).
-   Polls every 2 seconds AND checks the same-origin localStorage unban channel so an
-   admin unban from control.html lands instantly even if the realtime listener missed it. */
+   Polls the database every 2 seconds so an admin unban lands instantly even if
+   the realtime listener missed it (v10e: no localStorage channel anymore). */
 let MANUAL_UNBAN_INTERVAL = null;
 function manualUnbanCheck(){
   if (MANUAL_UNBAN_INTERVAL) return; // Already running
   if (!USER || !USER.id) return;
-  const localKey = 'cp_force_unban_' + USER.id;
-  let lastLocal = LS.get(localKey, 0);
   MANUAL_UNBAN_INTERVAL = setInterval(async () => {
-    // 1. Same-origin instant channel
-    const lv = LS.get(localKey, 0);
-    if (lv && lv !== lastLocal){
-      ST.friends.blockedReferrals = false;
-      ST.friends.blockedReason = '';
-      try{ saveNow(); }catch(e){}
-      try{ localStorage.removeItem(localKey); }catch(e){}
-      clearInterval(MANUAL_UNBAN_INTERVAL);
-      location.reload();
-      return;
-    }
-    // 2. Firebase poll
+    /* v10e: the localStorage unban channel was removed - the database is polled directly */
+    // Firebase poll
     if (window.FB && FB_READY){
       try{
         const fbId = 'tg_' + USER.id;
@@ -2945,17 +2999,18 @@ PAGES.wallet = function(){
   const feePct = W.feePercent||0;
   const connected = TCUI && TCUI.connected && WALLET;
   const gemOn = CFG.currency.gem && CFG.currency.gem.enabled !== false;
-  const SW = CFG.swap || {};
-  const swapOn = SW.enabled !== false && gemOn && ((SW.oreToGem||{}).enabled !== false || (SW.gemToOre||{}).enabled !== false);
+  const swapTonOn = (CFG.swap || {}).enabled !== false;
+  const minTon = Math.max(0.01, Math.ceil(((W.minOre||0) / rate) * 100) / 100);
+  /* v10d ecosystem: ORE = main currency -> swap to TON -> withdraw TON. GEMS = airdrop. */
   return ''
-  + '<div class="card">'
-    + '<div class="hlab mut">Total balance</div>'
+  + '<div class="card" style="background:linear-gradient(135deg,rgba(255,255,255,.05),rgba(255,255,255,.015));border-color:rgba(255,255,255,.1)">'
+    + '<div class="hlab mut">Main balance</div>'
     + '<div class="hbal" style="font-size:26px">' + I('ore','ic-ore') + '<span class="num">' + fmt(ST.ore) + '</span><span class="hcur">' + O + '</span></div>'
     + '<div class="row mt6" style="gap:6px;flex-wrap:wrap">'
-      + '<span class="mchip">~' + fmtTon(ST.ore/rate) + ' TON</span>'
-      + (CFG.currency.gem && CFG.currency.gem.enabled !== false ? '<span class="mchip" style="color:var(--gem);border-color:rgba(232,121,249,.4)">' + fmt(ST.gems) + ' ' + G + '</span>' : '')
+      + '<span class="mchip">~' + fmtTon(ST.ore/rate) + ' TON equivalent</span>'
       + '<span class="mchip">1 TON = ' + fmt(rate) + ' ' + O + '</span>'
     + '</div>'
+    + '<div class="wrow divd mt10"><span class="mut">TON balance (withdrawable)</span><b class="num" style="color:var(--accent2)">' + fmtTon(ST.ton||0) + ' TON</b></div>'
   + '</div>'
 
   + '<div class="stitle">Redeem code</div>'
@@ -2981,31 +3036,51 @@ PAGES.wallet = function(){
         + '<button class="btn sm tonb" data-act="wc-connect">Connect</button></div>')
   + '</div>'
 
-  + (swapOn
-    ? '<div class="stitle">Instant swap</div>'
-    + '<div class="card row" data-act="open-page" data-p="swap"><div class="mico cy">' + I('refresh') + '</div>'
-    + '<div class="grow"><b>Swap ORE <-> GEM</b><span>Instant exchange at best rates</span></div>' + I('chevR','chev') + '</div>'
+  + (swapTonOn
+    ? '<div class="stitle">Swap ' + O + ' to TON</div>'
+    + '<div class="card">'
+      + '<div class="note">Convert your mined ' + esc(O) + ' into your TON balance at the fixed rate of <b class="num">1 TON = ' + fmt(rate) + ' ' + esc(O) + '</b>. The withdrawal fee is applied only when you cash out.</div>'
+      + '<label class="lb">Amount (' + esc(O) + ')</label>'
+      + '<div class="row"><input class="inp num" id="swapIn" type="number" inputmode="decimal" placeholder="0" value="' + esc(SWAP_KEEP.amt || '') + '">'
+      + '<button class="btn sm ghost" data-act="swap-max">MAX</button></div>'
+      + '<div class="wrow divd mt10"><span class="mut">Available</span><b class="num">' + fmt(ST.ore) + ' ' + esc(O) + '</b></div>'
+      + '<div class="wrow divd"><span class="mut">You receive</span><b class="num" id="swapOutTxt" style="color:var(--accent2)">0 TON</b></div>'
+      + '<button class="btn block mt10" data-act="swap-do">' + I('refresh') + 'Swap to TON</button>'
+    + '</div>'
     : '')
 
   + (W.enabled !== false
-  ? '<div class="stitle">Withdraw ' + O + '</div>'
+  ? '<div class="stitle">Withdraw TON</div>'
   + '<div class="card">'
-    + '<div class="note">' + esc(W.instructions || '') + ' Processing time: ' + esc(W.processing || '24-72h') + '.' + (W.minOre ? ' Minimum: ' + fmt(W.minOre) + ' ' + O + '.' : '') + (feePct ? ' Fee: ' + feePct + '%.' : '') + '</div>'
-    + '<label class="lb">Amount (' + O + ')</label>'
-    + '<div class="row"><input class="inp num" id="wdAmt" type="number" inputmode="decimal" placeholder="0">'
+    + '<div class="row between" style="margin-bottom:10px"><span class="mut xs">Available TON balance</span><b class="num" style="color:var(--accent2)">' + fmtTon(ST.ton||0) + ' TON</b></div>'
+    + '<div class="note">' + esc(W.instructions || '') + ' Processing time: ' + esc(W.processing || '24-72h') + '. Minimum: ' + fmtTon(minTon) + ' TON.' + (feePct ? ' Fee: ' + feePct + '%.' : '') + '</div>'
+    + '<label class="lb">Amount (TON)</label>'
+    + '<div class="row"><input class="inp num" id="wdAmt" type="number" inputmode="decimal" placeholder="0.00">'
     + '<button class="btn sm ghost" data-act="wd-max">MAX</button></div>'
     + '<label class="lb">TON wallet address</label>'
     + '<input class="inp" id="wdAddr" placeholder="UQ..." value="' + (connected ? esc(WALLET.account.address) : '') + '" spellcheck="false">'
-    + '<div class="wrow divd mt10"><span class="mut">Fee (' + feePct + '%)</span><b class="num" id="wdFee">0</b></div>'
+    + '<div class="wrow divd mt10"><span class="mut">Fee (' + feePct + '%)</span><b class="num" id="wdFee">0 TON</b></div>'
     + '<div class="wrow divd"><span class="mut">You receive</span><b class="num" id="wdGet" style="color:var(--accent2)">0 TON</b></div>'
     + '<button class="btn block mt10" data-act="wd-submit">' + I('send') + 'Request withdrawal</button>'
+    + (ST.ton < minTon ? '<div class="note mt10" style="text-align:center">Not enough TON balance yet - swap some ' + esc(O) + ' to TON above.</div>' : '')
   + '</div>'
   + (ST.wd.length ? '<div class="stitle">My requests</div>' + ST.wd.slice(0,8).map(w =>
       '<div class="card row mb10" style="padding:11px 14px"><div class="grow">'
-      + '<div class="tt sm num">' + fmt(w.amountOre) + ' ' + O + ' - ' + fmtTon(w.amountTon) + ' TON</div>'
-      + '<div class="td mut xs">' + shortAddr(w.address) + ' - ' + new Date(w.ts).toLocaleDateString() + '</div></div>'
+      + '<div class="tt sm num">' + fmtTon(w.amountTon) + ' TON' + (w.amountOre ? ' - ~' + fmt(w.amountOre) + ' ' + O : '') + '</div>'
+      + '<div class="td mut xs">' + shortAddr(w.address) + ' - ' + new Date(w.ts).toLocaleDateString() + ' - ID: ' + esc(w.payoutId || '') + '</div></div>'
       + '<span class="wtag" style="color:' + (w.status === 'paid' ? 'var(--good)' : w.status === 'rejected' ? 'var(--bad)' : 'var(--accent)') + ';border-color:currentColor">' + esc(w.status || 'pending') + '</span></div>'
     ).join('') : '')
+  : '')
+
+  + (gemOn
+  ? '<div class="stitle">' + esc(G) + ' Airdrop</div>'
+  + '<div class="card">'
+    + '<div class="row between"><div class="grow" style="min-width:0">'
+      + '<div class="tt sm">' + I('gem','ic-gem') + ' Airdrop allocation</div>'
+      + '<div class="td mut xs mt6">Earned from tasks, events and milestones.</div></div>'
+      + '<b class="num" style="color:var(--gem);font-size:20px">' + fmt(ST.gems) + '</b></div>'
+    + '<div class="note mt10">' + esc(G) + ' is the <b>airdrop currency</b> of DeepShaft. It cannot be swapped or withdrawn - your allocation is reserved for the community airdrop. Keep mining, completing tasks and joining events to grow it. A snapshot of every holder is taken before TGE (Token Generation Event) and ' + esc(G) + ' are distributed to your wallet then.</div>'
+  + '</div>'
   : '')
 
   + (CFG.economy.deposit && CFG.economy.deposit.enabled !== false
@@ -3061,48 +3136,35 @@ function swapSectionHTML(O, G){
 function bindSwapCalc(){
   const amt = $('#swapIn'); if (!amt) return;
   const upd = () => {
+    /* v10d: swap direction is ORE -> TON */
     SWAP_KEEP.amt = amt.value;
-    const O = CFG.currency.ore.name, G = CFG.currency.gem.name;
-    const r = swapRates();
+    const rate = CFG.economy.orePerTon || 20000;
     const v = Math.max(0, Number(amt.value)||0);
-    const fee = v * r.fee / 100;
-    const out = r.rate > 0 ? (r.o2g ? Math.floor((v - fee) / r.rate) : Math.floor((v - fee) * r.rate)) : 0;
-    const f = $('#swapFeeTxt'), o = $('#swapOutTxt');
-    if (f) f.textContent = fmt(fee) + ' ' + (r.o2g ? O : G);
-    if (o) o.textContent = fmt(out) + ' ' + (r.o2g ? G : O);
+    const out = Math.floor((v / rate) * 100) / 100;
+    const o = $('#swapOutTxt');
+    if (o) o.textContent = fmtTon(out) + ' TON';
   };
   amt.addEventListener('input', upd); upd();
 }
 function doSwap(el){
+  /* v10d: ORE -> TON swap. GEMS are reserved for the airdrop and never swapped. */
   const SW = CFG.swap || {};
   if (SW.enabled === false) return;
-  const O = CFG.currency.ore.name, G = CFG.currency.gem.name;
-  const r = swapRates();
-  if (r.rate <= 0){ toast('Swap rate is not configured', 'err'); sfx('err'); return; }
+  const O = CFG.currency.ore.name;
+  const rate = CFG.economy.orePerTon || 20000;
+  if (rate <= 0){ toast('Swap rate is not configured', 'err'); sfx('err'); return; }
   const amt = Math.floor(Number(($('#swapIn')||{}).value)||0);
-  if (r.o2g){
-    if (amt < (SW.minOre||1)){ toast('Minimum swap is ' + fmt(SW.minOre||1) + ' ' + O, 'err'); sfx('err'); return; }
-    if (amt > ST.ore){ toast('Not enough ' + O, 'err', 'ore'); sfx('err'); return; }
-    const fee = amt * r.fee / 100;
-    const out = Math.floor((amt - fee) / r.rate);
-    if (out < 1){ toast('Amount too small to swap', 'err'); sfx('err'); return; }
-    ST.ore -= amt; ST.gems += out;
-    swapHistory(O + ' to ' + G, fmt(amt) + ' ' + O + ' to ' + fmt(out) + ' ' + G);
-    toast('Swapped ' + fmt(amt) + ' ' + O + ' for ' + fmt(out) + ' ' + G, 'gold', 'refresh');
-  } else {
-    if (amt < (SW.minGem||1)){ toast('Minimum swap is ' + fmt(SW.minGem||1) + ' ' + G, 'err'); sfx('err'); return; }
-    if (amt > ST.gems){ toast('Not enough ' + G, 'err', 'gem'); sfx('err'); return; }
-    const fee = amt * r.fee / 100;
-    const out = Math.floor((amt - fee) * r.rate);
-    if (out < 1){ toast('Amount too small to swap', 'err'); sfx('err'); return; }
-    ST.gems -= amt; ST.ore += out;
-    swapHistory(G + ' to ' + O, fmt(amt) + ' ' + G + ' to ' + fmt(out) + ' ' + O);
-    toast('Swapped ' + fmt(amt) + ' ' + G + ' for ' + fmt(out) + ' ' + O, 'gold', 'refresh');
-  }
+  if (amt < (SW.minOre||1)){ toast('Minimum swap is ' + fmt(SW.minOre||1) + ' ' + O, 'err'); sfx('err'); return; }
+  if (amt > ST.ore){ toast('Not enough ' + O, 'err', 'ore'); sfx('err'); return; }
+  const out = Math.floor((amt / rate) * 100) / 100;
+  if (out < 0.01){ toast('Amount too small to swap', 'err'); sfx('err'); return; }
+  ST.ore -= amt;
+  ST.ton = Math.round(((ST.ton||0) + out) * 100) / 100;
+  swapHistory(O + ' to TON', fmt(amt) + ' ' + O + ' to ' + fmtTon(out) + ' TON');
+  toast('Swapped ' + fmt(amt) + ' ' + O + ' for ' + fmtTon(out) + ' TON', 'gold', 'refresh');
   sfx('buy'); hapOk(); confettiEl(el, 40);
   save(); updChips(true);
   SWAP_KEEP.amt = '';
-  // Refresh swap page if open, otherwise wallet
   const swapPg = NAVSTACK.find(n => n.id === 'swap');
   if (swapPg){ swapPg.el.innerHTML = PAGES.swap(); bindSwapCalc(swapPg.el); }
   else refreshWallet();
@@ -3112,18 +3174,17 @@ function swapHistory(item, note){
   const rec = { id: uid(), ts: Date.now(), userId: USER?USER.id:0, userName: USER?USER.name:'Guest',
     kind: 'swap', item, method: 'swap', amountTon: 0, currency: 'INAPP', status: 'paid', txHash: '', note };
   ST.pay.unshift(rec); ST.pay = ST.pay.slice(0, 50);
-  const arr = LS.get('cp_events', []);
-  arr.unshift({ ts: rec.ts, type: 'swap', userId: rec.userId, userName: rec.userName, data: { item, note } });
-  LS.set('cp_events', arr.slice(0, 200));
+  logEvent('swap', { item, note }); /* v10e: events live in the database now */
 }
 function bindWdCalc(){
   const amt = $('#wdAmt'); if (!amt) return;
   const upd = () => {
+    /* v10d: withdrawal amounts are entered in TON */
     const v = Math.max(0, Number(amt.value)||0);
     const fee = v * (CFG.economy.withdraw.feePercent||0) / 100;
-    const get = (v - fee) / (CFG.economy.orePerTon||1);
+    const get = Math.max(0, v - fee);
     const f = $('#wdFee'), g = $('#wdGet');
-    if (f) f.textContent = fmt(fee) + ' ' + CFG.currency.ore.name;
+    if (f) f.textContent = fmtTon(fee) + ' TON';
     if (g) g.textContent = fmtTon(get) + ' TON';
   };
   amt.addEventListener('input', upd); upd();
@@ -3174,7 +3235,7 @@ PAGES.settings = function(){
     + '<button class="btn danger sm block" data-act="reset-app">' + I('alert') + 'Reset all progress</button>'
   + '</div>'
   + '<div class="stitle">Operator</div>'
-  + '<div class="card"><div class="note">This mini app reads its full configuration from localStorage key <b>cp_config</b>. Commands can be pushed via <b>cp_inbox</b>. TON Connect reads <b>tonconnect-manifest.json</b> from the app origin by default - override it with cp_config → payments.tonconnect.manifestUrl. → swap. See the source header of index.html for the complete contract.</div></div>';
+  + '<div class="card"><div class="note">This mini app pulls its full configuration from the control panel database (node <b>config</b>). Commands are pushed to <b>users/{id}/inbox</b> in the database. TON Connect reads <b>tonconnect-manifest.json</b> from the app origin by default - override it with cp_config → payments.tonconnect.manifestUrl. → swap. See the source header of index.html for the complete contract.</div></div>';
 };
 
 PAGES.profile = function(){
@@ -3229,56 +3290,46 @@ PAGES.profile = function(){
 
 /* Professional swap page */
 PAGES.swap = function(){
-  const O = CFG.currency.ore.name, G = CFG.currency.gem.name;
+  /* v10d: swap page converts ORE -> TON (GEMS stay reserved for the airdrop) */
+  const O = CFG.currency.ore.name;
   const SW = CFG.swap || {};
-  const o2g = SWAP_DIR === 'o2g';
-  const r = swapRates();
-  const minTxt = o2g ? (SW.minOre||1) : (SW.minGem||1);
   const rate = CFG.economy.orePerTon || 20000;
   return ''
   + '<div class="page-h">'
     + '<button class="backb" data-act="close-top">' + I('chevL') + '</button>'
-    + '<span class="pt">Swap</span>'
+    + '<span class="pt">Swap ' + esc(O) + ' to TON</span>'
   + '</div>'
   + '<div class="page-c">'
     + '<div class="card" style="text-align:center;padding:20px">'
       + '<div style="width:56px;height:56px;margin:0 auto 12px;color:var(--accent2)">' + I('refresh') + '</div>'
-      + '<div class="tt" style="font-size:16px">Instant Swap</div>'
-      + '<div class="td mut xs mt6">Exchange ' + O + ' and ' + G + ' instantly at fixed rates</div>'
+      + '<div class="tt" style="font-size:16px">Swap ' + esc(O) + ' to TON</div>'
+      + '<div class="td mut xs mt6">Turn your mined ' + esc(O) + ' into TON balance, then withdraw it to your TON wallet</div>'
     + '</div>'
     + '<div class="card mt10">'
-      + '<div class="swap-dir">'
-        + '<button class="sdir' + (o2g ? ' on' : '') + '" data-act="swap-dir" data-d="o2g">' + I('ore') + '<span>' + esc(O) + ' -> ' + esc(G) + '</span></button>'
-        + '<button class="sdir' + (!o2g ? ' on' : '') + '" data-act="swap-dir" data-d="g2o">' + I('gem') + '<span>' + esc(G) + ' -> ' + esc(O) + '</span></button>'
-      + '</div>'
-      + (r.rate <= 0
+      + (rate <= 0
         ? '<div class="note mt10">Swap is temporarily unavailable - the rate is not configured.</div>'
         : ''
-        + '<label class="lb">You swap (' + (o2g ? esc(O) : esc(G)) + ') - min ' + fmt(minTxt) + '</label>'
+        + '<label class="lb">You swap (' + esc(O) + ') - min ' + fmt(SW.minOre||1) + '</label>'
         + '<div class="row"><input class="inp num" id="swapIn" type="number" inputmode="decimal" placeholder="0" value="' + esc(SWAP_KEEP.amt || '') + '">'
         + '<button class="btn sm ghost" data-act="swap-max">MAX</button></div>'
         + '<div class="row between mt10" style="padding:8px 0;border-bottom:1px dashed rgba(255,255,255,.08)">'
           + '<span class="mut xs">Available balance</span>'
-          + '<b class="num xs" style="color:' + (o2g ? 'var(--accent)' : 'var(--gem)') + '">' + fmt(o2g ? ST.ore : ST.gems) + ' ' + (o2g ? O : G) + '</b>'
+          + '<b class="num xs" style="color:var(--accent)">' + fmt(ST.ore) + ' ' + esc(O) + '</b>'
         + '</div>'
         + '<div class="row between mt10" style="padding:8px 0;border-bottom:1px dashed rgba(255,255,255,.08)">'
           + '<span class="mut xs">Exchange rate</span>'
-          + '<b class="num xs" id="swapRateTxt">1 ' + esc(G) + ' = ' + fmt(r.rate) + ' ' + esc(O) + '</b>'
-        + '</div>'
-        + '<div class="row between" style="padding:8px 0;border-bottom:1px dashed rgba(255,255,255,.08)">'
-          + '<span class="mut xs">Fee (' + r.fee + '%)</span>'
-          + '<b class="num xs" id="swapFeeTxt">0</b>'
+          + '<b class="num xs" id="swapRateTxt">1 TON = ' + fmt(rate) + ' ' + esc(O) + '</b>'
         + '</div>'
         + '<div class="row between" style="padding:8px 0">'
           + '<span class="mut xs">You receive</span>'
-          + '<b class="num" style="color:var(--good);font-size:16px" id="swapOutTxt">0 ' + (o2g ? esc(G) : esc(O)) + '</b>'
+          + '<b class="num" style="color:var(--good);font-size:16px" id="swapOutTxt">0 TON</b>'
         + '</div>'
-        + '<button class="btn block mt10" data-act="swap-do">' + I('refresh') + 'Swap now</button>'
-        + '<div class="note mt10" style="text-align:center">Swaps are instant and update your in-app balance.<br>Rates: 5000 ' + O + ' = 1 ' + G + ' | 1 ' + G + ' = 4200 ' + O + '<br>~' + fmtTon(1) + ' TON = ' + fmt(rate) + ' ' + O + '</div>')
+        + '<button class="btn block mt10" data-act="swap-do">' + I('refresh') + 'Swap to TON</button>'
+        + '<div class="note mt10" style="text-align:center">Swaps are instant and update your in-app TON balance.<br>Withdraw the TON balance from the Wallet page.</div>')
     + '</div>'
     + '<div class="card mt10 row" data-act="open-page" data-p="wallet">'
       + '<div class="mico">' + I('wallet') + '</div>'
-      + '<div class="grow"><b>Back to wallet</b><span>View balance, withdraw, deposit</span></div>'
+      + '<div class="grow"><b>Back to wallet</b><span>View balance, swap, withdraw</span></div>'
       + I('chevR','chev') + '</div>'
   + '</div>';
 };
@@ -3654,7 +3705,7 @@ const ACT = {
     save(); closeAllTop(); go('mine', true); checkAch();
   },
   /* wallet */
-  'wd-max': () => { const a = $('#wdAmt'); if (a){ a.value = Math.floor(ST.ore); a.dispatchEvent(new Event('input')); } },
+  'wd-max': () => { const a = $('#wdAmt'); if (a){ a.value = Math.max(0, Math.floor((ST.ton||0) * 100) / 100); a.dispatchEvent(new Event('input')); } },
   'redeem-go': async (d, el) => {
     const inp = $('#rdCode');
     const code = ((inp && inp.value) || '').trim().toUpperCase();
@@ -3678,30 +3729,34 @@ const ACT = {
     if (el) el.disabled = false;
   },
   'wd-submit': (d, el) => {
+    /* v10d: the user withdraws their in-app TON balance (swapped from ORE) */
     const W = CFG.economy.withdraw;
     if (W.enabled === false) return;
-    const amt = Math.floor(Number(($('#wdAmt')||{}).value) || 0);
+    const rate = CFG.economy.orePerTon || 20000;
+    const minTon = Math.max(0.01, Math.ceil(((W.minOre||0) / rate) * 100) / 100);
+    const amt = Math.max(0, Math.round((Number(($('#wdAmt')||{}).value) || 0) * 100) / 100);
     const addr = (($('#wdAddr')||{}).value || '').trim();
-    if (amt < (W.minOre||0)){ toast('Minimum withdrawal is ' + fmt(W.minOre) + ' ' + CFG.currency.ore.name, 'err'); sfx('err'); return; }
-    if (amt > ST.ore){ toast('Not enough ' + CFG.currency.ore.name, 'err'); sfx('err'); return; }
+    if (amt < minTon){ toast('Minimum withdrawal is ' + fmtTon(minTon) + ' TON', 'err'); sfx('err'); return; }
+    if (amt > (ST.ton||0)){ toast('Not enough TON balance - swap some ' + CFG.currency.ore.name + ' to TON first', 'err'); sfx('err'); return; }
     if (addr.length < 20){ toast('Enter a valid TON address', 'err'); sfx('err'); return; }
     const fee = amt * (W.feePercent||0) / 100;
-    ST.ore -= amt;
+    const net = Math.max(0, amt - fee);
+    ST.ton = Math.round(((ST.ton||0) - amt) * 100) / 100;
     /* v10: payout ID - used as the comment/memo of the automatic payout transaction */
     const payoutId = 'DEEPSHAFT-' + (function(){ const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s=''; for(let i=0;i<6;i++) s+=A[Math.floor(Math.random()*A.length)]; return s; })();
-    const rec = { id: uid(), ts: Date.now(), userId: USER?USER.id:0, userName: USER?USER.name:'Guest', address: addr, amountOre: amt, fee: Math.round(fee), amountTon: (amt-fee)/(CFG.economy.orePerTon||1), status:'pending', payoutId: payoutId };
+    const rec = { id: uid(), ts: Date.now(), userId: USER?USER.id:0, userName: USER?USER.name:'Guest', address: addr, amountOre: Math.round(amt * rate), fee: Math.round(fee * rate), amountTon: net, status:'pending', payoutId: payoutId };
     ST.wd.unshift(rec); ST.wd = ST.wd.slice(0, 30);
-    const arr = LS.get('cp_withdrawals', []); arr.unshift(rec); LS.set('cp_withdrawals', arr.slice(0, 300));
+    /* v10e: the request is stored in the database (state.wd) - the panel harvests it from there */
     logEvent('withdrawal', rec);
     /* v10b: instant payout channel notification via worker */
     try{
       fetch('/api/notify-payout', { method:'POST', headers: window.fbApi.postHeaders(), body: JSON.stringify({
-        kind:'ore', amountOre: amt, amountTon: rec.amountTon, address: addr, payoutId: payoutId, userName: (USER ? USER.name : 'Guest')
+        kind:'ton', amountOre: rec.amountOre, amountTon: net, address: addr, payoutId: payoutId, userName: (USER ? USER.name : 'Guest')
       }) }).catch(function(){});
     }catch(e){}
 
     sfx('ok'); hapOk(); confettiEl(el, 40);
-    toast('Withdrawal request submitted', 'ok', 'check');
+    toast('Withdrawal request submitted - ' + fmtTon(net) + ' TON', 'ok', 'check');
     save(); closeAllTop(); openPage('wallet');
   },
   /* EARNINGS: withdraw refund balance */
@@ -3728,7 +3783,7 @@ const ACT = {
       address: addr, amountOre: 0, fee: 0, amountTon: bal, status: 'pending', type: 'refund' };
     ST.wd.unshift(rec); ST.wd = ST.wd.slice(0, 30);
     ST.earnings.refundBalance = 0;
-    const arr = LS.get('cp_withdrawals', []); arr.unshift(rec); LS.set('cp_withdrawals', arr.slice(0, 300));
+    /* v10e: the refund request is stored in the database (state.wd) */
     logEvent('refund_withdrawal', rec);
     /* v10b: refund payout channel notification via worker */
     try{
@@ -3760,8 +3815,7 @@ const ACT = {
   'swap-dir': d => { if (SWAP_DIR !== d.d){ SWAP_DIR = d.d; SWAP_KEEP.amt = ''; const pg = NAVSTACK.find(n => n.id === 'swap'); if (pg){ pg.el.innerHTML = PAGES.swap(); bindSwapCalc(pg.el); } else refreshWallet(); sfx('tap'); } },
   'swap-max': () => {
     const a = $('#swapIn'); if (!a) return;
-    const r = swapRates();
-    a.value = Math.floor(r.o2g ? ST.ore : ST.gems);
+    a.value = Math.floor(ST.ore);
     a.dispatchEvent(new Event('input'));
   },
   'swap-do': (d, el) => doSwap(el),
@@ -3834,7 +3888,7 @@ const ACT = {
     }catch(e){ toast('Invalid save string', 'err'); sfx('err'); }
   },
   'reset-app': () => confirmSheet('Reset progress?', 'All miners, gear and balances will be wiped. This cannot be undone.', 'Reset everything', () => {
-    LS.del('cp_state'); try{ if (TG && TG.CloudStorage) TG.CloudStorage.setItem('cp_state', ''); }catch(e){}
+    /* v10e: reset wipes the database state only (no local storage anymore) */
     try{ if (window.FB){ const uid = fbUserId(); window.FB.set(window.FB.ref(window.FB.db, 'users/' + uid + '/state'), null); } }catch(e){}
     location.reload();
   }, true),
@@ -3880,9 +3934,16 @@ function buyItem(kind, id, el){
   save(); renderNav(); checkAch();
 }
 function logEvent(type, data){
-  const arr = LS.get('cp_events', []);
-  arr.unshift({ ts: Date.now(), type, userId: USER?USER.id:0, userName: USER?USER.name:'Guest', data });
-  LS.set('cp_events', arr.slice(0, 200));
+  /* v10e: events are stored in the realtime database (users/{id}/events) */
+  try{
+    if (window.FB && FB_READY){
+      const ukey = fbUserId();
+      if (ukey){
+        const rec = { ts: Date.now(), type, userId: USER?USER.id:0, userName: USER?USER.name:'Guest', data };
+        window.FB.set(window.FB.ref(window.FB.db, 'users/' + ukey + '/events/' + uid()), rec);
+      }
+    }
+  }catch(e){}
 }
 
 /* ================================ 16. ENGINE ================================== */
@@ -4048,14 +4109,9 @@ function initTG(){
     if (USER && USER.id){
       ST.friends.code = String(USER.id);
       if (!ST.friends.deviceId) getDeviceId();
-      /* v10: first registration -> the bot sends the welcome photo message.
-         Once per browser; the worker also de-dupes via users/{uid}/welcomeSent. */
-      try{
-        if (!LS.get('ds_welcome_' + USER.id, null)){
-          LS.set('ds_welcome_' + USER.id, '1');
-          fetch('/api/bot/welcome', { method:'POST', headers: window.fbApi.authHeaders(), body: JSON.stringify({ name: USER.name || 'Miner' }) }).catch(function(){});
-        }
-      }catch(e){}
+      /* v10e: the welcome DM is sent right AFTER the user is registered in the
+         database (syncFromFirebase -> sendWelcomeDM). No localStorage flags -
+         the worker de-dupes via users/{id}/welcomeSent in the database. */
     }
     const sp = TG.initDataUnsafe && TG.initDataUnsafe.start_param;
     if (sp && String(sp).indexOf('ref_') === 0){
@@ -4193,7 +4249,7 @@ function recordPay(pm, method, amountTon, extra){
     kind: pm.kind, item: itemName, method, amountTon: amountTon||0, currency: 'TON',
     status: extra.status || 'pending', txHash: extra.txHash || '', note: extra.note || '' };
   ST.pay.unshift(rec); ST.pay = ST.pay.slice(0, 50);
-  const arr = LS.get('cp_payments', []); arr.unshift(rec); LS.set('cp_payments', arr.slice(0, 300));
+  /* v10e: purchases live in the database (state.pay) */
   logEvent('purchase', rec);
   return rec;
 }
@@ -4236,11 +4292,9 @@ function grantItem(kind, id){
 let BC = null;
 try{ if ('BroadcastChannel' in window) BC = new BroadcastChannel('cp_channel'); }catch(e){}
 if (BC) BC.onmessage = (e) => handleCpPush((e && e.data) || '*');
-window.addEventListener('storage', e => {
-  if (e.key === 'cp_config') handleCpPush('config');
-  else if (e.key === 'cp_inbox') handleCpPush('inbox');
-  else if (e.key === 'cp_state') handleCpPush('state');
-});
+/* v10e: the localStorage cross-tab channel was removed - config syncs from the
+   DB every 10s, state pushes arrive through the Firebase _cpForce listener and
+   commands through the Firebase inbox (listenInbox). */
 window.addEventListener('cp-push', () => handleCpPush('*'));
 /* ==== v8: runtime guards rendered from CFG.panel ==== */
 function _cpEscHtml(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
@@ -4292,19 +4346,16 @@ function handleCpPush(what){
         closeAllTop(); go(VIEW, true);
       }
     }
-    if (what === 'inbox' || what === '*'){ consumeInbox(); }
-    if (what === 'state'){
-      const saved = LS.get('cp_state', null);
-      if (saved){ ST = deepMerge(newState(), saved); ensureState(); closeAllTop(); go(VIEW, true); updChips(true); }
-    }
+    if (what === 'inbox' || what === '*'){ /* v10e: inbox is Firebase-driven (listenInbox) */ }
+    if (what === 'state'){ /* v10e: state pushes arrive through the Firebase _cpForce listener */ }
   }catch(e){}
 }
 function consumeInbox(){
-  const q = LS.get('cp_inbox', null);
-  if (!q || !q.length) return;
-  LS.set('cp_inbox', []);
-  (Array.isArray(q) ? q : [q]).forEach(cmd => {
-    try{
+  /* v10e: the localStorage inbox was removed - commands arrive through the
+     Firebase inbox node (users/{id}/inbox) via listenInbox(). */
+}
+function applyInboxCmd(cmd){
+  try{
       if (cmd.cmd === 'grant'){
         if (cmd.ore) ST.ore += Number(cmd.ore)||0;
         if (cmd.gems) ST.gems += Number(cmd.gems)||0;
@@ -4314,7 +4365,8 @@ function consumeInbox(){
       } else if (cmd.cmd === 'notify'){
         toast(esc(cmd.title || 'Notice') + (cmd.msg ? ' - ' + esc(cmd.msg) : ''), 'info', 'info');
       } else if (cmd.cmd === 'reset'){
-        LS.del('cp_state'); location.reload();
+        /* v10e: state lives in the database - the panel already wiped it there */
+        location.reload();
       } else if (cmd.cmd === 'setState'){
         // Absolute balance set pushed from the control panel.
         // Only apply if the command targets THIS telegram user.
@@ -4360,17 +4412,16 @@ function consumeInbox(){
         }
       }
     }catch(e){}
-  });
 }
 window.MiniAppAPI = {
   getConfig: () => CFG,
   setConfig: partial => { persistConfigOverride(partial || {}); handleCpPush('config'); },
   getState: () => ST,
-  grant: g => { LS.set('cp_inbox', [{ cmd:'grant', ore:g&&g.ore, gems:g&&g.gems, xp:g&&g.xp }]); consumeInbox(); },
-  notify: (title, msg) => { LS.set('cp_inbox', [{ cmd:'notify', title, msg }]); consumeInbox(); },
-  addTask: t => { const arr = LS.get('cp_config', {}) || {}; arr.tasks = (arr.tasks || CFG.tasks).concat([t]); persistConfigOverride({ tasks: arr.tasks }); handleCpPush('config'); },
+  grant: g => { applyInboxCmd({ cmd:'grant', ore:g&&g.ore, gems:g&&g.gems, xp:g&&g.xp }); },
+  notify: (title, msg) => { applyInboxCmd({ cmd:'notify', title, msg }); },
+  addTask: t => { const arr = _cfgOverride || {}; arr.tasks = (arr.tasks || CFG.tasks).concat([t]); persistConfigOverride({ tasks: arr.tasks }); handleCpPush('config'); },
   removeTask: id => { const tasks = CFG.tasks.filter(t => t.id !== id); persistConfigOverride({ tasks }); handleCpPush('config'); },
-  resetApp: () => { LS.del('cp_state'); try{ if (window.FB){ const uid = fbUserId(); window.FB.set(window.FB.ref(window.FB.db, 'users/' + uid + '/state'), null); } }catch(e){} location.reload(); },
+  resetApp: () => { /* v10e: reset wipes the database state only */ try{ if (window.FB){ const uid = fbUserId(); window.FB.set(window.FB.ref(window.FB.db, 'users/' + uid + '/state'), null); } }catch(e){} location.reload(); },
   openScreen: name => { closeAllTop(); go(name); },
   openPage: name => { closeAllTop(); openPage(name); },
   getManifestUrl: () => tcManifestUrl(),
