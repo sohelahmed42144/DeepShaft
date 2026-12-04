@@ -1,0 +1,12 @@
+{
+  // ...
+  "vars": {
+    "ADMIN_EMAIL": "mdsohelahmed0495@gmail.com",
+    "BOT_API_KEY": "8996546322:AAHaGYZn19BOm-7PZz0RHcKKT3R2tkHMVKI",
+    "FIREBASE_CLIENT_EMAIL": "firebase-adminsdk-fbsvc@deep-shaft.iam.gserviceaccount.com",
+    "FIREBASE_DB_URL": "https://deep-shaft-default-rtdb.europe-west1.firebasedatabase.app",
+    "FIREBASE_PRIVATE_KEY": "-----BEGIN PRIVATE KEY-----\\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDNZfxqpwUOlFKV\\nDLfXF+0xBEb9crvqKfixp/Jw+tXflFsku/GXYBX0skqkaYqvZ9w6P1JWvdx5q7oY\\noycIeYpUd0bu2amrw6j8yPk6/IFnNSYq1hRa1ImiglNjYwq3oZfRHKM24qLuhBXJ\\n5V1NRYuf8dem7HBwiwe/DOHiRJZO0fWAIgWYKxC9prrGUxcoSXg4yLfA4zWNh4Kf\\nK34ovZX8EZgc5UQ6AA8TjB1X9WEd63pc0dLwtWwfiy7FdRSLJueCQbjkKEDPolZP\\n8F6GEnNKcpctKzZB5aqoqLyMuyu0OKjUA3ppm750MYmrsGKBm00i9MHrOH1aygEm\\n1zNqYfyHAgMBAAECggEATkZ5CO4Im9NDm4DCyMpZ/q2aHjlsyqLfH1kZKBw3iGKB\\nz4B+Y8le5KdTkc+U5h7HCz2Zc+wcCxQ6MexvUif7YxAnrJuvsQE6M8elT2juKbZU\\nCswV6r2HjDJtc/lJGs0OzcbDnoWFQS9+HDh4M5v2x2gDXp5JhWI+e/z9Ul0ACR4E\\nqEmnmlhwzAbyGHNTOkx45hTlPN6hsgWkM1iIyvRBYDVt+TwvsbWwyUwybgRdmO1i\\nu+hZJqmbO3MG/tmblOwwPbfdkzLX3NT8eBdV77hpNnm0iNtsKlekk6M0NqP/cIdF\\nVBDMWG0EjEEVOzDI/yVrC11CZHYqIbKH9kLuAet0hQKBgQDvaXWTBsEntxkdYO27\\na7Ep0JPqvMzC1qOH2Zi8weAjZByYEJ+mgpPH8QVoIDl4PEo9lipetwBaQdzbCgnY\\n0HHKNpRKW9ANgWZgJIBf8cMTK5+EpNlG8RfH9N0UGUmYPyFDap1NH22TLXJu9ZG/\\ntI/Vupzt6AgBtEU/8Mu7rOEoMwKBgQDboTcUnGlcRGZDfnaWO4D681zr3vqOm7wW\\n2MY5gw/6Gsu0vTohsnfe5vveYoPCPvY4CEd409w3Pf4rnVwMb3BJ8M36T9JNrqsP\\nCmYBaGPi8WG7f6yxkRBRIij3OBFvVLGn2VvsMx6Aiy9JPmoTCNbcevrLz2aD4fZI\\nWD7ENlYWXQKBgQDoj/sEXXVYTQZ6gWOtwgkQ42oshkYppjKojnlOMs610lPsa4mK\\nSCGiAcEMyvDImVhMxwhVhVM0WfJeXDwAf0tp8ObP7KwH0oFON2b0zHaAssl8Il5m\\nCWDefkAbfAz/daOsR26SMktQwr78hlOUc6OdLG+wssrETQdP+2sM3fzB/QKBgQCc\\n1LwOPbqGplkX7SAlGwx5Jnq9+5WTa+WdsuGpg8tO3v+DanQuR9CNHQfRvysy897C\\nGDdhMnfYAq6S2mU2hAT857VN/t2/lvCTZut8KdzZ21/ckcjxaxLpvKjgD+tzQlkx\\n8GZRfhdT1w/HD4iTWwaCnlakXs9ncV16P3lihyJmCQKBgGVakHjoTGMtWOH8EIv0\\ncgxnIsv4Egmv6dnjCE3tBYcootC0Rb3WPMaYBJ5ce+HcRwKgYkXpc/WsoOugo8Rr\\nT+p4IEXnTVrHjUEl+1s4Tr10m2zOn2oz8zgbGxOoUhSJa+Zo+myyaluZOS7Voy0D\\ndllmZWSojrZkn2VGUXzr82lV\\n-----END PRIVATE KEY-----",
+    "FIREBASE_PROJECT_ID": "deep-shaft"
+  },
+  // ...
+}
